@@ -100,7 +100,7 @@ final class CanvasController {
             try? await Task.sleep(for: .milliseconds(120))
             if let canvas = canvasView, let i = strokeIndex(startedAt: date) {
                 var drawing = canvas.drawing
-                drawing.strokes[i].ink = PKInk(.fountainPen, color: UIColor.systemRed.withAlphaComponent(0.35))
+                drawing.strokes[i].ink = PKInk(.monoline, color: UIColor.systemRed.withAlphaComponent(0.35))
                 canvas.drawing = drawing
             }
             try? await Task.sleep(for: .milliseconds(700))
@@ -156,9 +156,11 @@ struct PencilCanvasView: UIViewRepresentable {
     private func apply(to canvas: PKCanvasView, context: Context) {
         canvas.drawingPolicy = allowFinger ? .anyInput : .pencilOnly
         context.coordinator.observer?.acceptsFinger = allowFinger
-        // 万年筆インクは筆圧と速さで太さが変わり、はらいが細く抜ける
-        let ink = PKInkingTool.InkType.fountainPen
-        let width = clamp(side * 0.042, ink.validWidthRange.lowerBound, ink.validWidthRange.upperBound)
-        canvas.tool = PKInkingTool(ink, color: UIColor(red: 0.12, green: 0.12, blue: 0.16, alpha: 1), width: width)
+        // 鉛筆で書いた字のように、筆圧や速さで太さが変わらない線（monoline）を鉛筆の芯の色で引く。
+        // （.pencil インクは傾けると太く塗りつぶすので、書き取りには使わない）
+        // 太さはお手本の線より少し細くして、お手本の上をなぞったときに収まるようにする
+        let ink = PKInkingTool.InkType.monoline
+        let width = clamp(side * 0.03, ink.validWidthRange.lowerBound, ink.validWidthRange.upperBound)
+        canvas.tool = PKInkingTool(ink, color: UIColor(red: 0.24, green: 0.24, blue: 0.27, alpha: 1), width: width)
     }
 }

@@ -13,20 +13,11 @@ enum StrokeEnding: String {
     }
 }
 
-/// お手本を描くときの太さの変化（筆の形）
-enum BrushStyle {
-    case dot                       // 点：細く入って太くとめる
-    case standard                  // ふつうの線（とめ / はね）
-    case leftHarai(taperFrom: CGFloat) // 左はらい：途中から細くなって抜ける
-    case rightHarai                // 右はらい：だんだん太くなって最後にすっと抜ける
-}
-
 /// お手本の 1 画。座標はマスの一辺を 1 とした正規化座標（左上が原点）。
 struct StrokeTemplate: Identifiable {
     let id: Int            // 0 始まりの画番号
     let name: String       // 子ども向けの説明
     let ending: StrokeEnding
-    let brush: BrushStyle
 
     /// 弧長で等間隔（約 0.002）に並んだ密な点列
     let path: [CGPoint]
@@ -39,19 +30,18 @@ struct StrokeTemplate: Identifiable {
     let hookFraction: CGFloat?
     /// 最後の部分の向き（はね・はらいの向きの判定用）
     let endDirection: CGPoint
-    /// 正規化座標の筆形パス（描画時に side 倍する）
-    let brushPath: Path
+    /// 正規化座標の中心線（描画時に side 倍して、均一な太さで線を引く）
+    let linePath: Path
 
     var number: Int { id + 1 }
     var start: CGPoint { path[0] }
     var end: CGPoint { path[path.count - 1] }
 
     init(id: Int, name: String, points: [CGPoint], corners: [Int] = [], hookCorner: Int? = nil,
-         ending: StrokeEnding, brush: BrushStyle) {
+         ending: StrokeEnding) {
         self.id = id
         self.name = name
         self.ending = ending
-        self.brush = brush
 
         // 角（corners）で区切って、それぞれを Catmull-Rom でなめらかにつなぐ
         var allCorners = Set(corners)
@@ -79,7 +69,9 @@ struct StrokeTemplate: Identifiable {
         self.oreFractions = corners.map(fraction(ofControl:))
         self.hookFraction = hook
         self.endDirection = (dense[dense.count - 1] - tailStart).normalized
-        self.brushPath = StrokeTemplate.makeBrushPath(path: dense, ending: ending, brush: brush, hookFraction: hook)
+        var line = Path()
+        line.addLines(dense)
+        self.linePath = line
     }
 
     /// 進み具合 f (0...1) の位置
@@ -99,43 +91,10 @@ struct StrokeTemplate: Identifiable {
         return (CGFloat(best) / CGFloat(path.count - 1), sqrt(bestD))
     }
 
-    // MARK: - 筆形のお手本
+    // MARK: - 鉛筆の線のお手本
 
-    static let baseRadius: CGFloat = 0.03
-
-    private static func radius(at s: CGFloat, ending: StrokeEnding, brush: BrushStyle, hookFraction: CGFloat?) -> CGFloat {
-        let r = baseRadius
-        switch brush {
-        case .dot:
-            // 細く入って、ぐっと押さえてとめる
-            return r * (0.45 + 0.85 * s - (s > 0.85 ? (s - 0.85) * 1.5 : 0))
-        case .rightHarai:
-            if s < 0.82 { return r * (0.75 + 0.6 * s / 0.82) }
-            return r * (1.35 - 1.2 * (s - 0.82) / 0.18)
-        case .leftHarai(let from):
-            let entry: CGFloat = s < 0.06 ? 1.0 + (0.06 - s) / 0.06 * 0.2 : 1.0
-            if s < from { return r * entry }
-            return r * (1.0 - 0.88 * (s - from) / (1 - from))
-        case .standard:
-            let entry: CGFloat = s < 0.05 ? 1.0 + (0.05 - s) / 0.05 * 0.2 : 1.0
-            if ending == .hane, let h = hookFraction, s > h {
-                return r * (1.1 - 0.95 * (s - h) / (1 - h))
-            }
-            if ending == .tome, s > 0.94 { return r * 1.12 }
-            return r * entry
-        }
-    }
-
-    private static func makeBrushPath(path pts: [CGPoint], ending: StrokeEnding, brush: BrushStyle, hookFraction: CGFloat?) -> Path {
-        var p = Path()
-        let n = pts.count
-        for (i, q) in pts.enumerated() {
-            let s = CGFloat(i) / CGFloat(n - 1)
-            let r = max(0.002, radius(at: s, ending: ending, brush: brush, hookFraction: hookFraction))
-            p.addEllipse(in: CGRect(x: q.x - r, y: q.y - r, width: r * 2, height: r * 2))
-        }
-        return p
-    }
+    /// お手本の線の太さ（マスの一辺に対する割合）。鉛筆の字のように、どこでも同じ太さで描く
+    static let lineWidth: CGFloat = 0.036
 }
 
 /// お手本の漢字
@@ -151,24 +110,24 @@ struct KanjiTemplate {
         StrokeTemplate(
             id: 0, name: "てん",
             points: pts([(0.455, 0.095), (0.49, 0.125), (0.535, 0.175)]),
-            ending: .tome, brush: .dot),
+            ending: .tome),
         StrokeTemplate(
             id: 1, name: "よこ → たて → はね",
             points: pts([(0.33, 0.29), (0.43, 0.282), (0.545, 0.272), (0.535, 0.34), (0.535, 0.60), (0.535, 0.865), (0.445, 0.805)]),
             corners: [2], hookCorner: 5,
-            ending: .hane, brush: .standard),
+            ending: .hane),
         StrokeTemplate(
             id: 2, name: "よこ → ひだりはらい",
             points: pts([(0.20, 0.455), (0.30, 0.445), (0.415, 0.43), (0.37, 0.52), (0.29, 0.62), (0.215, 0.69), (0.13, 0.75)]),
             corners: [2],
-            ending: .harai, brush: .leftHarai(taperFrom: 0.62)),
+            ending: .harai),
         StrokeTemplate(
             id: 3, name: "みじかい ひだりはらい",
             points: pts([(0.775, 0.33), (0.71, 0.39), (0.645, 0.44), (0.575, 0.48)]),
-            ending: .harai, brush: .leftHarai(taperFrom: 0.3)),
+            ending: .harai),
         StrokeTemplate(
             id: 4, name: "みぎはらい",
             points: pts([(0.575, 0.475), (0.635, 0.585), (0.71, 0.69), (0.79, 0.775), (0.885, 0.83)]),
-            ending: .harai, brush: .rightHarai),
+            ending: .harai),
     ])
 }

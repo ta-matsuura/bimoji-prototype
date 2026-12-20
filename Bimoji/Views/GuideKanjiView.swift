@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 練習用のマス（十字の点線）と、筆の形をしたお手本。
+/// 練習用のマス（十字の点線）と、鉛筆で書いたような同じ太さの線のお手本。
 /// つぎに書く画はオレンジで示し、書き始めの番号と「書く向き」に動く玉を表示する。
 struct GuideKanjiView: View {
     let kanji: KanjiTemplate
@@ -20,9 +20,10 @@ struct GuideKanjiView: View {
                 guard showGuide else { return }
 
                 let scale = CGAffineTransform(scaleX: side, y: side)
+                let line = StrokeStyle(lineWidth: side * StrokeTemplate.lineWidth, lineCap: .round, lineJoin: .round)
                 for stroke in kanji.strokes {
                     let color = stroke.id == currentIndex ? nextColor : (stroke.id < currentIndex ? doneColor : guideColor)
-                    ctx.fill(stroke.brushPath.applying(scale), with: .color(color))
+                    ctx.stroke(stroke.linePath.applying(scale), with: .color(color), style: line)
                 }
 
                 guard currentIndex < kanji.strokes.count else { return }

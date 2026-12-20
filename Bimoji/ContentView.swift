@@ -2,6 +2,9 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var session = PracticeSession()
+    @State private var rewards = RewardStore()
+    @State private var lastAward: AwardResult?
+    @State private var showingShop = false
 
     var body: some View {
         GeometryReader { geo in
@@ -25,15 +28,39 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.vertical, 12)
+            .overlay(alignment: .topTrailing) {
+                Button {
+                    showingShop = true
+                } label: {
+                    PointsBadge(balance: rewards.balance)
+                }
+                .buttonStyle(.plain)
+                .padding(20)
+            }
         }
         .background(Color(red: 1.0, green: 0.97, blue: 0.9).ignoresSafeArea())
         .overlay {
             if session.isComplete {
-                CompletionView(session: session)
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                CompletionView(session: session, award: lastAward) {
+                    showingShop = true
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
         }
         .animation(.spring(duration: 0.4), value: session.isComplete)
+        .onChange(of: session.isComplete) { _, complete in
+            // 書き終わったら、文字ごとの配点でポイントを計算してためる
+            guard complete else {
+                lastAward = nil
+                return
+            }
+            let rule = KanjiPointRule.rule(for: session.kanji.character)
+            let breakdown = rule.score(kanji: session.kanji, results: session.results)
+            lastAward = rewards.award(breakdown, character: session.kanji.character)
+        }
+        .fullScreenCover(isPresented: $showingShop) {
+            ShopView(store: rewards)
+        }
     }
 
     private var header: some View {
@@ -108,6 +135,8 @@ struct StrokeProgressBar: View {
 /// 5 画ぜんぶ書けたときのまとめ
 struct CompletionView: View {
     let session: PracticeSession
+    let award: AwardResult?
+    let onOpenShop: () -> Void
 
     private var goodCount: Int {
         session.results.compactMap { $0 }.reduce(0) { $0 + ($1.endingOK ? 1 : 0) + ($1.shapeGrade != .fair ? 1 : 0) }
@@ -145,21 +174,64 @@ struct CompletionView: View {
                 }
                 .font(.system(size: 20, design: .rounded))
 
-                Button {
-                    session.reset()
-                } label: {
-                    Text("もういちど かく")
-                        .font(.system(size: 24, weight: .heavy, design: .rounded))
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 8)
+                if let award {
+                    AwardSummary(award: award)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
+
+                HStack(spacing: 16) {
+                    Button {
+                        session.reset()
+                    } label: {
+                        Text("もういちど かく")
+                            .font(.system(size: 24, weight: .heavy, design: .rounded))
+                            .padding(.horizontal, 24)
+                            .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
+
+                    Button(action: onOpenShop) {
+                        Text("🎁 おみせへ")
+                            .font(.system(size: 24, weight: .heavy, design: .rounded))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.orange)
+                }
             }
             .padding(36)
             .background(RoundedRectangle(cornerRadius: 32).fill(.white))
             .shadow(radius: 20)
         }
+    }
+}
+
+/// 書き終わり画面の「+23pt」と内訳
+struct AwardSummary: View {
+    let award: AwardResult
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text("⭐ +\(award.granted) pt")
+                .font(.system(size: 34, weight: .heavy, design: .rounded))
+                .foregroundStyle(.orange)
+            HStack(spacing: 14) {
+                ForEach(award.breakdown.lines) { line in
+                    Text("\(line.label) +\(line.points)")
+                        .foregroundStyle(line.points > 0 ? .primary : .secondary)
+                }
+            }
+            .font(.system(size: 15, weight: .bold, design: .rounded))
+            if award.capped {
+                Text("きょうの ポイントは ここまで！ また あした かこうね")
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 20)
+        .background(RoundedRectangle(cornerRadius: 18).fill(Color.yellow.opacity(0.15)))
     }
 }
 
